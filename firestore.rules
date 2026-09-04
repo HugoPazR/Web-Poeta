@@ -93,6 +93,13 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // News (events the poet took part in + publications about the poems). Public content,
+    // so anyone can read; only the poet's admin account may create, edit or delete an item.
+    match /news/{newsId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
     match /comments/{commentId} {
       allow read: if true;
       allow create: if isValidComment(request.resource.data);

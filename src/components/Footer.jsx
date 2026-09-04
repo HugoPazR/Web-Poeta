@@ -59,8 +59,9 @@ export default function Footer() {
           <h3 className="text-sm uppercase tracking-wider text-ink-faint font-sans mb-3">Enlaces</h3>
           <ul className="text-sm text-ink-faint space-y-2">
             <li><Link to="/" className="hover:text-accent transition-colors duration-300">Inicio</Link></li>
+            <li><Link to="/poemas" className="hover:text-accent transition-colors duration-300">Poemas</Link></li>
+            <li><Link to="/noticias" className="hover:text-accent transition-colors duration-300">Noticias</Link></li>
             <li><Link to="/sobre-mi" className="hover:text-accent transition-colors duration-300">Sobre mí</Link></li>
-            <li><Link to="/#poems-list" className="hover:text-accent transition-colors duration-300">Poemas</Link></li>
             <li><Link to="/contacto" className="hover:text-accent transition-colors duration-300">Contacto</Link></li>
             <li>
               <button type="button" onClick={() => setShowTerms(true)} className="hover:text-accent transition-colors duration-300">

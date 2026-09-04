@@ -358,6 +358,23 @@ export function getCachedPoems() {
   return safeGetItem(STORAGE_KEY_POEMS, []);
 }
 
+// Only one poem can be the "destacado" at a time (shown in the homepage hero). When one is
+// marked featured, this clears the flag on every other poem, in Firestore + local cache.
+async function unfeatureOtherPoems(exceptId, fb) {
+  const poems = safeGetItem(STORAGE_KEY_POEMS, []);
+  let changed = false;
+  for (const p of poems) {
+    if (p.id !== exceptId && p.featured) {
+      p.featured = false;
+      changed = true;
+      if (fb) {
+        try { await fb.setDocData('poems', p.id, { featured: false }); } catch (e) { console.error('unfeatureOtherPoems failed', p.id, e); }
+      }
+    }
+  }
+  if (changed) safeSetItem(STORAGE_KEY_POEMS, poems);
+}
+
 // Custom poems (shared via Firestore)
 export async function getCustomPoems() {
   const fb = await getFirebase();
@@ -374,7 +391,7 @@ export async function getCustomPoems() {
   return safeGetItem(STORAGE_KEY_POEMS, []);
 }
 
-export async function addCustomPoem({ title, body, excerpt }) {
+export async function addCustomPoem({ title, body, excerpt, featured }) {
   const trimmedTitle = title.trim();
 
   // Slugs power the poem's URL (e.g. /poema/soy-poeta). Older poems saved before this
@@ -399,6 +416,7 @@ export async function addCustomPoem({ title, body, excerpt }) {
     date: new Date().toISOString().split('T')[0],
     // date only has day precision, so it can't order same-day poems — createdAt can.
     createdAt: Date.now(),
+    featured: Boolean(featured),
     isCustom: true,
   };
 
@@ -414,19 +432,21 @@ export async function addCustomPoem({ title, body, excerpt }) {
   const poems = safeGetItem(STORAGE_KEY_POEMS, []);
   poems.push(newPoem);
   safeSetItem(STORAGE_KEY_POEMS, poems);
+  if (newPoem.featured) await unfeatureOtherPoems(newPoem.id, fb);
   return newPoem;
 }
 
 // Slug is intentionally left untouched here even if the title changes — poem URLs are
 // shared, indexed by search engines, and listed in sitemap.xml, so keeping them stable
 // across edits matters more than the slug always matching the current title exactly.
-export async function updateCustomPoem(poemId, { title, body, excerpt }) {
+export async function updateCustomPoem(poemId, { title, body, excerpt, featured }) {
   const trimmedTitle = title.trim();
   const trimmedBody = body.trim();
   const updates = {
     title: trimmedTitle,
     body: trimmedBody,
     excerpt: excerpt?.trim() || trimmedBody.split('\n')[0].slice(0, 80) + '...',
+    featured: Boolean(featured),
   };
 
   const fb = await getFirebase();
@@ -441,6 +461,7 @@ export async function updateCustomPoem(poemId, { title, body, excerpt }) {
   const poems = safeGetItem(STORAGE_KEY_POEMS, []);
   const updated = poems.map((p) => (p.id === poemId ? { ...p, ...updates } : p));
   safeSetItem(STORAGE_KEY_POEMS, updated);
+  if (updates.featured) await unfeatureOtherPoems(poemId, fb);
   return updated.find((p) => p.id === poemId);
 }
 
@@ -505,4 +526,155 @@ export async function deleteSubscriber(email) {
   const fb = await getFirebase();
   if (!fb) return;
   await fb.deleteDocData('subscribers', email);
+}
+
+// ─── News / Noticias ───────────────────────────────────────────────
+// Events the poet took part in and publications that talk about the poems.
+// Same Firestore-as-source-of-truth + localStorage-cache pattern as poems.
+const STORAGE_KEY_NEWS = 'letrasdepaz_news';
+
+// Synchronous read of whatever news were cached on a previous visit, so the list can
+// render instantly instead of waiting on Firebase's first round-trip.
+export function getCachedNews() {
+  return safeGetItem(STORAGE_KEY_NEWS, []);
+}
+
+export async function getNews() {
+  const fb = await getFirebase();
+  if (fb) {
+    try {
+      const items = await fb.getCollection('news');
+      safeSetItem(STORAGE_KEY_NEWS, items);
+      return items;
+    } catch (e) {
+      console.warn('getNews: Firestore fetch failed, using local cache', e);
+    }
+  }
+  return safeGetItem(STORAGE_KEY_NEWS, []);
+}
+
+// Normalizes the free-form admin inputs into the stored shape. `links` comes in as an
+// array of { label, url }; `tags` as an array of strings. Empty entries are dropped.
+function normalizeNewsInput({ title, image, date, author, category, body, excerpt, links, tags, featured }) {
+  const trimmedBody = (body || '').trim();
+  const cleanLinks = (links || [])
+    .map((l) => ({ label: (l.label || '').trim(), url: (l.url || '').trim() }))
+    .filter((l) => l.url);
+  const cleanTags = (tags || [])
+    .map((t) => t.trim())
+    .filter(Boolean);
+  return {
+    title: (title || '').trim(),
+    image: (image || '').trim(),
+    date: date || new Date().toISOString().split('T')[0],
+    author: (author || '').trim() || 'Hugo Paz Rojas',
+    category: (category || '').trim() || 'Noticia',
+    body: trimmedBody,
+    excerpt: (excerpt || '').trim() || (trimmedBody.split('\n')[0] || '').slice(0, 140),
+    links: cleanLinks,
+    tags: cleanTags,
+    featured: Boolean(featured),
+  };
+}
+
+// Only one news item can be the "destacada" at a time. When one is marked featured, this
+// clears the flag on every other item (in Firestore + local cache) so the page always has a
+// single, unambiguous featured story.
+async function unfeatureOtherNews(exceptId, fb) {
+  const items = safeGetItem(STORAGE_KEY_NEWS, []);
+  let changed = false;
+  for (const n of items) {
+    if (n.id !== exceptId && n.featured) {
+      n.featured = false;
+      changed = true;
+      if (fb) {
+        try { await fb.setDocData('news', n.id, { featured: false }); } catch (e) { console.error('unfeatureOtherNews failed', n.id, e); }
+      }
+    }
+  }
+  if (changed) safeSetItem(STORAGE_KEY_NEWS, items);
+}
+
+export async function addNews(input) {
+  const data = normalizeNewsInput(input);
+
+  // Slugs power each news item's URL (e.g. /noticias/recital-en-la-plaza) and, like poems,
+  // must stay unique so two items never collide on the same URL.
+  const existing = await getNews();
+  const existingSlugs = new Set(existing.map((n) => n.slug || slugify(n.title)));
+  const baseSlug = slugify(data.title) || 'noticia';
+  let slug = baseSlug;
+  let suffix = 2;
+  while (existingSlugs.has(slug)) {
+    slug = `${baseSlug}-${suffix}`;
+    suffix++;
+  }
+
+  const newItem = {
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    slug,
+    ...data,
+    createdAt: Date.now(),
+  };
+
+  const fb = await getFirebase();
+  if (fb) {
+    try {
+      await fb.setDocData('news', newItem.id, newItem);
+    } catch (e) {
+      console.error('addNews: Firestore save failed — this item will only be visible on this device until it syncs', e);
+    }
+  }
+
+  const items = safeGetItem(STORAGE_KEY_NEWS, []);
+  items.push(newItem);
+  safeSetItem(STORAGE_KEY_NEWS, items);
+  if (newItem.featured) await unfeatureOtherNews(newItem.id, fb);
+  return newItem;
+}
+
+// Slug is left untouched on edit for the same reason as poems: news URLs are shared and
+// indexed, so keeping them stable matters more than matching a freshly edited title.
+export async function updateNews(newsId, input) {
+  const updates = normalizeNewsInput(input);
+
+  const fb = await getFirebase();
+  if (fb) {
+    try {
+      await fb.setDocData('news', newsId, updates);
+    } catch (e) {
+      console.error('updateNews: Firestore update failed', e);
+    }
+  }
+
+  const items = safeGetItem(STORAGE_KEY_NEWS, []);
+  const updated = items.map((n) => (n.id === newsId ? { ...n, ...updates } : n));
+  safeSetItem(STORAGE_KEY_NEWS, updated);
+  if (updates.featured) await unfeatureOtherNews(newsId, fb);
+  return updated.find((n) => n.id === newsId);
+}
+
+export async function deleteNews(newsId) {
+  const fb = await getFirebase();
+  if (fb) {
+    try {
+      await fb.deleteDocData('news', newsId);
+    } catch (e) {
+      console.error('deleteNews: Firestore delete failed', e);
+    }
+  }
+  const items = safeGetItem(STORAGE_KEY_NEWS, []).filter((n) => n.id !== newsId);
+  safeSetItem(STORAGE_KEY_NEWS, items);
+  return items;
+}
+
+// The URL-facing identifier for a news item (mirrors getPoemSlug).
+export function getNewsSlug(item) {
+  return item.slug || slugify(item.title);
+}
+
+// News always carry ms-precision `createdAt`, but fall back to the day-precision date just
+// in case, so the list can reliably sort newest-first.
+export function sortNewsByNewest(items) {
+  return [...items].sort((a, b) => (b.createdAt || new Date(b.date).getTime()) - (a.createdAt || new Date(a.date).getTime()));
 }

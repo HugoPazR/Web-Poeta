@@ -53,7 +53,13 @@ export default function Header() {
   const navLinks = (
     <>
       <Link to="/" className={navLinkClass(isHome)} id="nav-home">
+        Inicio
+      </Link>
+      <Link to="/poemas" className={navLinkClass(location.pathname.startsWith('/poema'))} id="nav-poems">
         Poemas
+      </Link>
+      <Link to="/noticias" className={navLinkClass(location.pathname.startsWith('/noticias'))} id="nav-news">
+        Noticias
       </Link>
       <Link to="/sobre-mi" className={navLinkClass(location.pathname === '/sobre-mi')} id="nav-about">
         Sobre mí
@@ -90,7 +96,13 @@ export default function Header() {
   const mobileNavLinks = (
     <>
       <Link to="/" className={mobileNavLinkClass(isHome)} id="nav-home-mobile">
+        Inicio
+      </Link>
+      <Link to="/poemas" className={mobileNavLinkClass(location.pathname.startsWith('/poema'))} id="nav-poems-mobile">
         Poemas
+      </Link>
+      <Link to="/noticias" className={mobileNavLinkClass(location.pathname.startsWith('/noticias'))} id="nav-news-mobile">
+        Noticias
       </Link>
       <Link to="/sobre-mi" className={mobileNavLinkClass(location.pathname === '/sobre-mi')} id="nav-about-mobile">
         Sobre mí

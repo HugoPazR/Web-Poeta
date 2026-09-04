@@ -22,6 +22,7 @@ import { useAuth } from '../context/AuthContext';
 import { signOutUser } from '../utils/firebaseClient';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { hasNotifyConfig, notifySubscriber } from '../utils/emailClient';
+import NewsAdmin from '../components/NewsAdmin';
 
 export default function AdminPage() {
   useDocumentTitle('Panel', { noindex: true });
@@ -37,6 +38,7 @@ export default function AdminPage() {
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [excerpt, setExcerpt] = useState('');
+  const [poemFeatured, setPoemFeatured] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
 
   // Stats state
@@ -58,6 +60,7 @@ export default function AdminPage() {
   const [copiedEmails, setCopiedEmails] = useState(false);
   const [isNotifying, setIsNotifying] = useState(false);
   const [notifyStatus, setNotifyStatus] = useState(null);
+  const [notifyingPoemId, setNotifyingPoemId] = useState(null);
 
   const loadData = async () => {
     const [customPoemsData, commentsData, reactionLogData, reactionCountsData, reactionsDailyRawData, viewsData, viewsDailyRawData, subscribersData] = await Promise.all([
@@ -101,6 +104,7 @@ export default function AdminPage() {
     setTitle('');
     setBody('');
     setExcerpt('');
+    setPoemFeatured(false);
   };
 
   const startNewPoem = () => {
@@ -113,6 +117,7 @@ export default function AdminPage() {
     setTitle(poem.title);
     setBody(poem.body);
     setExcerpt(poem.excerpt || '');
+    setPoemFeatured(Boolean(poem.featured));
     setActiveTab('write');
   };
 
@@ -126,7 +131,7 @@ export default function AdminPage() {
     if (!title.trim() || !body.trim()) return;
 
     if (editingPoemId) {
-      await updateCustomPoem(editingPoemId, { title, body, excerpt: excerpt.trim() || undefined });
+      await updateCustomPoem(editingPoemId, { title, body, excerpt: excerpt.trim() || undefined, featured: poemFeatured });
       await loadData();
       resetPoemForm();
       setSuccessMessage('Poema actualizado exitosamente.');
@@ -135,34 +140,50 @@ export default function AdminPage() {
       return;
     }
 
-    const newPoem = await addCustomPoem({ title, body, excerpt: excerpt.trim() || undefined });
+    await addCustomPoem({ title, body, excerpt: excerpt.trim() || undefined, featured: poemFeatured });
     await loadData();
     resetPoemForm();
-    setSuccessMessage('Poema publicado exitosamente.');
-    setTimeout(() => setSuccessMessage(null), 3000);
+    setSuccessMessage('Poema publicado. Cuando quieras avisar a tus suscriptores, usa el botón "Avisar a suscriptores" en la lista de poemas.');
+    setTimeout(() => setSuccessMessage(null), 5000);
     setActiveTab('dashboard');
+  };
 
-    // Best-effort: notify subscribers. Never blocks or fails the publish itself.
-    if (hasNotifyConfig() && subscribers.length > 0) {
-      setNotifyStatus(null);
-      setIsNotifying(true);
-      const poemInfo = {
-        title: newPoem.title,
-        excerpt: newPoem.excerpt,
-        url: `${window.location.origin}/poema/${getPoemSlug(newPoem)}`,
-      };
-      let sent = 0;
-      for (const s of subscribers) {
-        try {
-          await notifySubscriber(s.email, poemInfo);
-          sent++;
-        } catch (err) {
-          console.error('notifySubscriber failed', s.email, err);
-        }
-      }
-      setIsNotifying(false);
-      setNotifyStatus({ sent, total: subscribers.length });
+  // Sends the "new poem" email to every subscriber, on demand (no longer automatic on
+  // publish). Best-effort: a failed send to one address doesn't stop the rest.
+  const handleNotifyPoem = async (poem) => {
+    if (!hasNotifyConfig()) {
+      setNotifyStatus({ error: 'El aviso por correo no está configurado (falta VITE_EMAILJS_NOTIFY_TEMPLATE_ID en tu .env.local).' });
+      setTimeout(() => setNotifyStatus(null), 6000);
+      return;
     }
+    if (subscribers.length === 0) {
+      setNotifyStatus({ error: 'Aún no tienes suscriptores a quienes avisar.' });
+      setTimeout(() => setNotifyStatus(null), 6000);
+      return;
+    }
+    if (!window.confirm(`¿Enviar "${poem.title}" a ${subscribers.length} suscriptor${subscribers.length === 1 ? '' : 'es'}?`)) return;
+
+    setNotifyStatus(null);
+    setNotifyingPoemId(poem.id);
+    setIsNotifying(true);
+    const poemInfo = {
+      title: poem.title,
+      excerpt: poem.excerpt,
+      url: `${window.location.origin}/poema/${getPoemSlug(poem)}`,
+    };
+    let sent = 0;
+    for (const s of subscribers) {
+      try {
+        await notifySubscriber(s.email, poemInfo);
+        sent++;
+      } catch (err) {
+        console.error('notifySubscriber failed', s.email, err);
+      }
+    }
+    setIsNotifying(false);
+    setNotifyingPoemId(null);
+    setNotifyStatus({ sent, total: subscribers.length, title: poem.title });
+    setTimeout(() => setNotifyStatus(null), 6000);
   };
 
   const handleDeletePoem = async (id) => {
@@ -513,6 +534,16 @@ export default function AdminPage() {
             >
               Escribir
             </button>
+            <button
+              onClick={() => setActiveTab('news')}
+              className={`px-4 py-1.5 rounded-[3px] text-sm font-sans font-medium transition-colors duration-200 ${
+                activeTab === 'news'
+                  ? 'bg-ink text-parchment'
+                  : 'text-ink-faint hover:text-ink'
+              }`}
+            >
+              Noticias
+            </button>
           </div>
           <button
             onClick={handleLogout}
@@ -525,16 +556,19 @@ export default function AdminPage() {
 
       {(successMessage || isNotifying || notifyStatus) && (
         <div className="mb-8 px-5 py-4 rounded-[4px] bg-white border border-accent/30 animate-slide-down">
-          <p className="text-sm text-accent font-sans">
-            {successMessage}
-          </p>
-          {isNotifying && (
-            <p className="text-xs text-ink-faint font-sans mt-1">Avisando a tus suscriptores...</p>
+          {successMessage && (
+            <p className="text-sm text-accent font-sans">{successMessage}</p>
           )}
-          {notifyStatus && (
+          {isNotifying && (
+            <p className="text-xs text-ink-faint font-sans mt-1">Enviando el aviso a tus suscriptores...</p>
+          )}
+          {notifyStatus && notifyStatus.error && (
+            <p className="text-sm text-accent font-sans">{notifyStatus.error}</p>
+          )}
+          {notifyStatus && !notifyStatus.error && (
             <p className="text-xs text-ink-faint font-sans mt-1">
               {notifyStatus.sent === notifyStatus.total
-                ? `Se avisó a ${notifyStatus.sent} de ${notifyStatus.total} suscriptores.`
+                ? `Se avisó a ${notifyStatus.sent} de ${notifyStatus.total} suscriptor${notifyStatus.total === 1 ? '' : 'es'}${notifyStatus.title ? ` sobre "${notifyStatus.title}"` : ''}.`
                 : `Se avisó a ${notifyStatus.sent} de ${notifyStatus.total} suscriptores (algunos fallaron).`}
             </p>
           )}
@@ -543,7 +577,7 @@ export default function AdminPage() {
       {!hasNotifyConfig() && subscribers.length > 0 && activeTab === 'write' && (
         <div className="mb-8 px-5 py-4 rounded-[4px] bg-white border border-border">
           <p className="text-xs text-ink-faint font-sans">
-            Tienes {subscribers.length} suscriptor{subscribers.length === 1 ? '' : 'es'}, pero el aviso automático de poema nuevo aún no está configurado (falta VITE_EMAILJS_NOTIFY_TEMPLATE_ID en tu .env.local).
+            Tienes {subscribers.length} suscriptor{subscribers.length === 1 ? '' : 'es'}, pero el aviso por correo de poema nuevo aún no está configurado (falta VITE_EMAILJS_NOTIFY_TEMPLATE_ID en tu .env.local), así que el botón "Avisar a suscriptores" no podrá enviar todavía.
           </p>
         </div>
       )}
@@ -868,15 +902,30 @@ export default function AdminPage() {
                   {sortPoemsByNewest(customPoems).map((poem) => (
                     <div key={poem.id} className="flex items-center justify-between p-5 hover:bg-parchment-warm transition-colors duration-200">
                       <div className="flex-1 cursor-pointer min-w-0" onClick={() => navigate(`/poema/${getPoemSlug(poem)}`)}>
-                        <h4 className="font-poem text-lg text-ink hover:text-accent transition-colors truncate">
-                          {poem.title}
-                        </h4>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-poem text-lg text-ink hover:text-accent transition-colors truncate">
+                            {poem.title}
+                          </h4>
+                          {poem.featured && (
+                            <span className="shrink-0 bg-accent/10 text-accent text-[10px] tracking-[0.12em] uppercase px-2 py-0.5 rounded-full font-sans font-medium">
+                              Destacado
+                            </span>
+                          )}
+                        </div>
                         <p className="text-xs text-ink-faint mt-1 font-sans">{poem.date}</p>
                       </div>
                       <div className="flex items-center gap-4">
                         <span className="text-xs text-ink-faint bg-parchment px-2.5 py-1 rounded-full font-sans">
                           {views[poem.id] || 0} vistas
                         </span>
+                        <button
+                          onClick={() => handleNotifyPoem(poem)}
+                          disabled={isNotifying}
+                          title="Enviar este poema por correo a tus suscriptores"
+                          className="text-xs text-ink-faint hover:text-accent px-3 py-1.5 border border-border hover:border-accent/40 rounded-[4px] transition-colors font-sans disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          {notifyingPoemId === poem.id ? 'Enviando...' : 'Avisar a suscriptores'}
+                        </button>
                         <button
                           onClick={() => startEditPoem(poem)}
                           className="text-xs text-ink-faint hover:text-accent px-3 py-1.5 border border-border hover:border-accent/40 rounded-[4px] transition-colors font-sans"
@@ -1003,6 +1052,14 @@ export default function AdminPage() {
                 className="w-full px-5 py-3 rounded-[5px] bg-white border border-border font-sans text-sm text-ink placeholder:text-ink-faint/50 focus:outline-none focus:border-accent focus:ring-1 focus:ring-accent/15"
               />
             </div>
+
+            <label htmlFor="poem-featured" className="flex items-start gap-3 p-4 rounded-[5px] bg-white border border-border cursor-pointer hover:border-accent/40 transition-colors">
+              <input id="poem-featured" type="checkbox" checked={poemFeatured} onChange={(e) => setPoemFeatured(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#A5543B]" />
+              <span>
+                <span className="block text-sm font-sans font-medium text-ink">Marcar como poema destacado</span>
+                <span className="block text-xs text-ink-faint font-sans mt-0.5">Aparecerá en el recuadro "Poema destacado" de la portada. Solo puede haber uno; al activar este, se desmarca el anterior. Si no eliges ninguno, se muestra el más reciente.</span>
+              </span>
+            </label>
           </div>
 
           <div className="flex justify-end gap-3 mt-8">
@@ -1024,6 +1081,11 @@ export default function AdminPage() {
             </button>
           </div>
         </form>
+      )}
+
+      {/* ─── TAB: NOTICIAS ─── */}
+      {activeTab === 'news' && (
+        <NewsAdmin />
       )}
       </>
       )}
