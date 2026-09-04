@@ -1,6 +1,6 @@
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { getNews, getNewsSlug, sortNewsByNewest } from '../utils/storage';
+import { getNews, getNewsSlug, sortNewsByNewest, toDisplayImageUrl } from '../utils/storage';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
 const SITE_URL = 'https://letrasdepaz.com';
@@ -82,7 +82,7 @@ export default function NewsDetailPage() {
   }, []);
 
   const item = allNews ? allNews.find((n) => getNewsSlug(n) === slug) : null;
-  useDocumentTitle(item?.title, { description: item?.excerpt, image: item?.image || undefined });
+  useDocumentTitle(item?.title, { description: item?.excerpt, image: toDisplayImageUrl(item?.image) || undefined });
 
   // Structured data (schema.org NewsArticle) so search engines and link previews understand
   // the page — mirrors the CreativeWork block PoemPage adds for poems.
@@ -97,7 +97,7 @@ export default function NewsDetailPage() {
       description: item.excerpt,
       datePublished: item.date,
       url: `${SITE_URL}/noticias/${slug}`,
-      image: item.image || `${SITE_URL}/assets/Logo_Letras_de_Paz.png`,
+      image: toDisplayImageUrl(item.image) || `${SITE_URL}/assets/Logo_Letras_de_Paz.png`,
       inLanguage: 'es',
       author: { '@type': 'Person', name: item.author || 'Hugo Paz Rojas' },
       publisher: { '@type': 'Organization', name: 'Letras de Paz' },
@@ -152,7 +152,7 @@ export default function NewsDetailPage() {
       <article className="paper-panel rounded-[8px] overflow-hidden animate-fade-in-up">
         {item.image && (
           <div className="w-full aspect-[16/9] overflow-hidden bg-parchment-warm">
-            <img src={item.image} alt={item.title} className="w-full h-full object-cover" />
+            <img src={toDisplayImageUrl(item.image)} alt={item.title} className="w-full h-full object-cover" />
           </div>
         )}
 

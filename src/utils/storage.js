@@ -565,7 +565,7 @@ function normalizeNewsInput({ title, image, date, author, category, body, excerp
     .filter(Boolean);
   return {
     title: (title || '').trim(),
-    image: (image || '').trim(),
+    image: toDisplayImageUrl((image || '').trim()),
     date: date || new Date().toISOString().split('T')[0],
     author: (author || '').trim() || 'Hugo Paz Rojas',
     category: (category || '').trim() || 'Noticia',
@@ -671,6 +671,16 @@ export async function deleteNews(newsId) {
 // The URL-facing identifier for a news item (mirrors getPoemSlug).
 export function getNewsSlug(item) {
   return item.slug || slugify(item.title);
+}
+
+// Google Drive "share"/"view" links point at a viewer page, not the raw image, so an <img>
+// can't render them. This rewrites the common Drive link shapes to the thumbnail endpoint,
+// which does serve an embeddable image (the file must be shared "anyone with the link").
+// Any non-Drive URL is returned unchanged.
+export function toDisplayImageUrl(url) {
+  if (!url) return url;
+  const m = String(url).match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?(?:export=[^&]+&)?id=|thumbnail\?(?:[^&]*&)?id=)([\w-]+)/);
+  return m ? `https://drive.google.com/thumbnail?id=${m[1]}&sz=w1600` : url;
 }
 
 // News always carry ms-precision `createdAt`, but fall back to the day-precision date just

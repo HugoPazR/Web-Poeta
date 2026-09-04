@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getCachedNews, getNews, getNewsSlug, sortNewsByNewest } from '../utils/storage';
+import { getCachedNews, getNews, getNewsSlug, sortNewsByNewest, toDisplayImageUrl } from '../utils/storage';
 import NewsCard from '../components/NewsCard';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 
@@ -19,7 +19,7 @@ function FeaturedNews({ item }) {
       >
         {item.image ? (
           <img
-            src={item.image}
+            src={toDisplayImageUrl(item.image)}
             alt={item.title}
             className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.03]"
           />

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getNews, addNews, updateNews, deleteNews, getNewsSlug, sortNewsByNewest } from '../utils/storage';
+import { getNews, addNews, updateNews, deleteNews, getNewsSlug, sortNewsByNewest, toDisplayImageUrl } from '../utils/storage';
 
 const CATEGORY_OPTIONS = ['Evento', 'Publicación', 'Reconocimiento', 'Prensa', 'Noticia'];
 
@@ -167,7 +167,7 @@ export default function NewsAdmin() {
                   <div key={item.id} className="flex items-center justify-between p-5 hover:bg-parchment-warm transition-colors duration-200 gap-4">
                     <div className="flex items-center gap-4 min-w-0 flex-1 cursor-pointer" onClick={() => navigate(`/noticias/${getNewsSlug(item)}`)}>
                       {item.image ? (
-                        <img src={item.image} alt="" className="h-14 w-20 object-cover rounded-[4px] shrink-0 bg-parchment-warm" />
+                        <img src={toDisplayImageUrl(item.image)} alt="" className="h-14 w-20 object-cover rounded-[4px] shrink-0 bg-parchment-warm" />
                       ) : (
                         <div className="h-14 w-20 rounded-[4px] shrink-0 bg-parchment-warm grid place-items-center text-ink-faint text-xs font-sans">Sin foto</div>
                       )}
@@ -231,7 +231,7 @@ export default function NewsAdmin() {
               <input id="news-image" type="url" value={form.image} onChange={setField('image')} placeholder="https://... (enlace a una imagen)" className={inputCls} />
               {form.image && (
                 <div className="mt-3 aspect-[16/9] w-full max-w-sm overflow-hidden rounded-[5px] border border-border bg-parchment-warm">
-                  <img src={form.image} alt="Vista previa" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                  <img src={toDisplayImageUrl(form.image)} alt="Vista previa" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                 </div>
               )}
             </div>

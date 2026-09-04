@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { getNewsSlug } from '../utils/storage';
+import { getNewsSlug, toDisplayImageUrl } from '../utils/storage';
 
 // Short editorial date, e.g. "12 AGO 2026" (uppercased via CSS).
 function formatShortDate(dateStr) {
@@ -21,7 +21,7 @@ export default function NewsCard({ item, index }) {
         {item.image && (
           <div className="relative w-full aspect-[16/9] overflow-hidden bg-parchment-warm">
             <img
-              src={item.image}
+              src={toDisplayImageUrl(item.image)}
               alt={item.title}
               loading="lazy"
               className="w-full h-full object-cover transition-transform duration-700 ease-out group-hover:scale-[1.04]"
