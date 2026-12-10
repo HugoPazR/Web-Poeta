@@ -51,6 +51,78 @@ async function getFirebase() {
   }
 }
 
+// Public read-only fallback over Firestore's REST API. Some visitors — notably Google's
+// crawler — can't open the Firebase SDK's streaming channel, which left /poemas and
+// /noticias rendering "Aún no hay…" for search engines. The REST endpoint is a plain
+// HTTPS GET that works everywhere, so lists fall back to it when the SDK fails or stalls.
+const FIRESTORE_PROJECT_ID = import.meta.env.VITE_FIREBASE_PROJECT_ID || 'letras-de-paz';
+const FIRESTORE_REST_BASE = `https://firestore.googleapis.com/v1/projects/${FIRESTORE_PROJECT_ID}/databases/(default)/documents`;
+const SDK_READ_TIMEOUT_MS = 6000;
+
+function fromRestValue(v) {
+  if (!v || typeof v !== 'object') return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return Number(v.integerValue);
+  if ('doubleValue' in v) return Number(v.doubleValue);
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('nullValue' in v) return null;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(fromRestValue);
+  if ('mapValue' in v) {
+    const out = {};
+    for (const [k, inner] of Object.entries(v.mapValue.fields || {})) out[k] = fromRestValue(inner);
+    return out;
+  }
+  return null;
+}
+
+async function fetchPublicCollectionRest(name) {
+  const out = [];
+  let pageToken = '';
+  do {
+    const qs = new URLSearchParams({ pageSize: '300' });
+    if (pageToken) qs.set('pageToken', pageToken);
+    const res = await fetch(`${FIRESTORE_REST_BASE}/${name}?${qs}`);
+    if (!res.ok) throw new Error(`Firestore REST ${name}: HTTP ${res.status}`);
+    const data = await res.json();
+    for (const doc of data.documents || []) {
+      const fields = {};
+      for (const [k, v] of Object.entries(doc.fields || {})) fields[k] = fromRestValue(v);
+      out.push({ id: doc.name.split('/').pop(), ...fields });
+    }
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return out;
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), ms); }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+// Reads a public collection: the Firebase SDK first, then the REST endpoint if the SDK is
+// unavailable, fails, stalls or comes back empty. Returns null only when both fail.
+async function readPublicCollection(name) {
+  const fb = await getFirebase();
+  if (fb) {
+    try {
+      const items = await withTimeout(fb.getCollection(name), SDK_READ_TIMEOUT_MS);
+      if (items.length) return items;
+    } catch (e) {
+      console.warn(`${name}: Firebase SDK read failed, trying REST`, e);
+    }
+  }
+  try {
+    return await fetchPublicCollectionRest(name);
+  } catch (e) {
+    console.warn(`${name}: Firestore REST read failed, using local cache`, e);
+    return null;
+  }
+}
+
 // Last seen
 export function getLastSeen() { return safeGetItem(STORAGE_KEY_LAST_SEEN, { comments: 0, reactions: 0 }); }
 export function updateLastSeen(type) { const lastSeen = getLastSeen(); lastSeen[type] = Date.now(); safeSetItem(STORAGE_KEY_LAST_SEEN, lastSeen); }
@@ -377,16 +449,11 @@ async function unfeatureOtherPoems(exceptId, fb) {
 
 // Custom poems (shared via Firestore)
 export async function getCustomPoems() {
-  const fb = await getFirebase();
-  if (fb) {
-    try {
-      const poems = await fb.getCollection('poems');
-      const normalized = poems.map(p => ({ ...p, isCustom: true }));
-      safeSetItem(STORAGE_KEY_POEMS, normalized);
-      return normalized;
-    } catch (e) {
-      console.warn('getCustomPoems: Firestore fetch failed, using local cache', e);
-    }
+  const poems = await readPublicCollection('poems');
+  if (poems) {
+    const normalized = poems.map(p => ({ ...p, isCustom: true }));
+    safeSetItem(STORAGE_KEY_POEMS, normalized);
+    return normalized;
   }
   return safeGetItem(STORAGE_KEY_POEMS, []);
 }
@@ -540,15 +607,10 @@ export function getCachedNews() {
 }
 
 export async function getNews() {
-  const fb = await getFirebase();
-  if (fb) {
-    try {
-      const items = await fb.getCollection('news');
-      safeSetItem(STORAGE_KEY_NEWS, items);
-      return items;
-    } catch (e) {
-      console.warn('getNews: Firestore fetch failed, using local cache', e);
-    }
+  const items = await readPublicCollection('news');
+  if (items) {
+    safeSetItem(STORAGE_KEY_NEWS, items);
+    return items;
   }
   return safeGetItem(STORAGE_KEY_NEWS, []);
 }

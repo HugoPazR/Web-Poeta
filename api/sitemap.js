@@ -1,5 +1,5 @@
-// Vercel serverless function. Generates sitemap.xml on the fly from the poems stored in
-// Firestore — this is a client-rendered SPA, so there's no build-time list of poem URLs to
+// Vercel serverless function. Generates sitemap.xml on the fly from the poems and news stored
+// in Firestore — this is a client-rendered SPA, so there's no build-time list of their URLs to
 // write a static sitemap from. Reachable via the friendly /sitemap.xml path (see vercel.json).
 
 const FIREBASE_PROJECT_ID = 'letras-de-paz';
@@ -18,12 +18,19 @@ function slugify(text) {
     .replace(/-+/g, '-');
 }
 
-async function fetchPoems() {
-  const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/poems`;
-  const response = await fetch(url);
-  if (!response.ok) return [];
-  const data = await response.json();
-  return (data.documents || []).map((doc) => {
+async function fetchCollection(name) {
+  const base = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${name}`;
+  const docs = [];
+  let pageToken = '';
+  do {
+    const url = `${base}?pageSize=300${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`;
+    const response = await fetch(url);
+    if (!response.ok) break;
+    const data = await response.json();
+    docs.push(...(data.documents || []));
+    pageToken = data.nextPageToken || '';
+  } while (pageToken);
+  return docs.map((doc) => {
     const fields = doc.fields || {};
     const title = fields.title?.stringValue || '';
     return {
@@ -43,20 +50,24 @@ function urlEntry(loc, lastmod, changefreq, priority) {
 }
 
 export default async function handler(req, res) {
-  let poems = [];
-  try {
-    poems = await fetchPoems();
-  } catch {
-    /* keep the static pages in the sitemap even if the poems fetch fails */
-  }
+  // Keep the static pages in the sitemap even if a Firestore fetch fails.
+  const [poems, news] = await Promise.all([
+    fetchCollection('poems').catch(() => []),
+    fetchCollection('news').catch(() => []),
+  ]);
 
   const entries = [
     urlEntry(`${SITE_URL}/`, null, 'daily', '1.0'),
+    urlEntry(`${SITE_URL}/poemas`, null, 'weekly', '0.9'),
+    urlEntry(`${SITE_URL}/noticias`, null, 'weekly', '0.7'),
     urlEntry(`${SITE_URL}/sobre-mi`, null, 'monthly', '0.5'),
     urlEntry(`${SITE_URL}/contacto`, null, 'monthly', '0.3'),
     ...poems
       .filter((p) => p.slug)
       .map((p) => urlEntry(`${SITE_URL}/poema/${encodeURIComponent(p.slug)}`, p.date, 'monthly', '0.8')),
+    ...news
+      .filter((n) => n.slug)
+      .map((n) => urlEntry(`${SITE_URL}/noticias/${encodeURIComponent(n.slug)}`, n.date, 'monthly', '0.6')),
   ];
 
   const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries.join('\n')}\n</urlset>`;
