@@ -32,8 +32,15 @@ export function useDocumentTitle(title, options = {}) {
     setMetaContent('meta[name="twitter:description"]', description);
     setMetaContent('meta[name="twitter:image"]', image);
 
-    const canonical = document.querySelector('link[rel="canonical"]');
-    if (canonical) canonical.setAttribute('href', url);
+    // index.html ships no canonical on purpose: a fixed one pointing at "/" told Google that
+    // every page (poems, news, about) was a copy of the homepage. Each route sets its own.
+    let canonical = document.querySelector('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.setAttribute('rel', 'canonical');
+      document.head.appendChild(canonical);
+    }
+    canonical.setAttribute('href', url);
 
     // Utility/account pages (login, admin, profile...) have no SEO value and shouldn't
     // compete with the poems for crawl budget or show up in search results.
